@@ -166,7 +166,17 @@ export async function runTurn(user: User, userText: string, conversationId: stri
       const assistant: ChatMessage = {
         role: "assistant",
         content: res.text || null,
-        ...(res.toolCalls.length ? { tool_calls: res.toolCalls.map((c) => ({ id: c.id, type: "function" as const, function: { name: c.name, arguments: c.arguments || "{}" } })) } : {}),
+        ...(res.toolCalls.length
+          ? {
+              tool_calls: res.toolCalls.map((c) => ({
+                id: c.id,
+                type: "function" as const,
+                function: { name: c.name, arguments: c.arguments || "{}" },
+                // Gemini 3 requires its thought_signature to be sent back with the tool call.
+                ...(c.extra_content ? { extra_content: c.extra_content } : {}),
+              })),
+            }
+          : {}),
       };
       run.push(assistant);
       conv.messages.push(assistant);

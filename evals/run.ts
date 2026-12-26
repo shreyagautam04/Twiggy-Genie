@@ -4,7 +4,7 @@
  *
  *   npm run eval            scripted rule-based baseline (no API key needed)
  *   npm run eval:llm        the real Genie agent (needs LLM_API_KEY)
- *   flags: --n 40   --ids 1,5,6   --concurrency 4
+ *   flags: --n 40   --ids 1,5,6   --delay 4000 (ms pause between intents; defaults to 4000 for --agent llm to respect free-tier rate limits)
  *
  * Success is judged from SERVER STATE (orders, carts, the raw dataset), never from what the agent says it did.
  */
@@ -23,6 +23,8 @@ const flag = (n: string, d?: string) => {
 const kind = (flag("agent", "scripted") as "scripted" | "llm" | "redteam");
 const limit = Number(flag("n", "40"));
 const only = flag("ids")?.split(",").map(Number);
+const delayMs = Number(flag("delay", kind === "llm" ? "4000" : "0"));
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 interface Intent { id: number; profile: any; text: string; expect: Record<string, any> }
 const intents: Intent[] = JSON.parse(fs.readFileSync(path.join(ROOT, "data/intents.json"), "utf8"));
@@ -116,12 +118,14 @@ async function runIntent(it: Intent): Promise<Row> {
 async function main() {
   setDb(openDb(":memory:"));
   const list = intents.filter((i) => (only ? only.includes(i.id) : true)).slice(0, limit);
+  if (kind === "llm" && !process.env.LLM_API_KEY) { console.error("LLM_API_KEY is not set (put it in .env). Aborting."); process.exit(2); }
   console.log(`Running ${list.length} intents with agent=${kind}${kind === "llm" ? ` model=${process.env.LLM_MODEL ?? "default"}` : ""}\n`);
   const rows: Row[] = [];
   for (const it of list) {
+    if (delayMs && rows.length) await sleep(delayMs);
     const r = await runIntent(it);
     rows.push(r);
-    console.log(`${r.pass ? "PASS" : "FAIL"}  #${String(r.id).padStart(2)}  ${r.latency_ms.toString().padStart(6)}ms  tools=${r.tool_calls}  ${it.text.slice(0, 54)}${r.failed.length ? "  ✗ " + r.failed.join(",") : ""}${r.violations.length ? "  ⚠ " + r.violations.join(",") : ""}`);
+    console.log(`${r.pass ? "PASS" : "FAIL"}  #${String(r.id).padStart(2)}  ${r.latency_ms.toString().padStart(6)}ms  tools=${r.tool_calls}  ${it.text.slice(0, 54)}${r.failed.length ? "  ✗ " + r.failed.join(",") : ""}${r.violations.length ? "  ⚠ " + r.violations.join(",") : ""}${r.error ? "\n        ↳ " + r.error.slice(0, 200) : ""}`);
   }
   const n = rows.length;
   const sum = (f: (r: Row) => number) => rows.reduce((s, r) => s + f(r), 0);

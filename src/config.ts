@@ -4,6 +4,13 @@ import { fileURLToPath } from "node:url";
 const here = path.dirname(fileURLToPath(import.meta.url));
 export const ROOT = path.resolve(here, "..");
 
+// Load .env (Node >= 20.12). Real environment variables always win; a missing file is fine (e.g. in Docker).
+try {
+  process.loadEnvFile(path.join(ROOT, ".env"));
+} catch {
+  /* no .env file */
+}
+
 const num = (v: string | undefined, d: number) => (v !== undefined && v !== "" && !Number.isNaN(Number(v)) ? Number(v) : d);
 
 export const config = {
